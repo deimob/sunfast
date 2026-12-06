@@ -128,7 +128,13 @@ def load(session: Session, data: dict) -> dict[str, int]:
     """Insert what is missing; returns how many rows of each kind were added."""
     added = {"users": _users(session, data["usuarios"])}
     if session.get(BusinessSetting, 1) is None:
-        session.add(BusinessSetting(id=1, margin_bps=round(data["margen"] * 10_000)))
+        session.add(
+            BusinessSetting(
+                id=1,
+                margin_bps=round(data["margen"] * 10_000),
+                quote_sample_size=data["costos_para_cotizar"],
+            )
+        )
     added["trips"] = sum(_trip(session, row) for row in data["viajes"])
     added["provider_costs"] = sum(_provider_cost(session, row) for row in data["costos_proveedor"])
     session.commit()

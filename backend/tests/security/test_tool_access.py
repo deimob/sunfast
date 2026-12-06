@@ -140,8 +140,8 @@ def test_a_client_quote_has_only_a_price(client, freeze):
         "destination": "Ensenada, B.C.",
         "equipment": "Seco",
         "available": True,
-        "price": 71680.0,
-        "valid_until": "2026-12-20",
+        "price": 75000.0,
+        "valid_until": "2026-12-16",
     }
 
 
@@ -151,33 +151,45 @@ def test_the_team_sees_how_a_quote_was_built(client, freeze):
     quote = data(call_tool(client, team, "get_quote", origin="Guadalajara", destination="Ensenada",
                            equipment="Seco"))  # fmt: skip
 
-    assert (quote["provider"], quote["provider_cost"], quote["margin_percent"]) == (
-        "Transportes Alfa",
-        64000.0,
-        12.0,
-    )
-    others = {item["provider"]: item["cost"] for item in quote["other_current_quotes"]}
-    assert others == {"Fletes Beta": 66000.0, "Carga Gamma": 68000.0, "Línea Delta": 90000.0}
+    used = {line["provider"]: line["cost"] for line in quote["costs_used"]}
+    assert used == {"Transportes Alfa": 64000.0, "Fletes Beta": 66000.0, "Carga Gamma": 68000.0}
+    assert (quote["average_cost"], quote["margin_percent"]) == (66000.0, 12.0)
+    assert [line["provider"] for line in quote["other_current_costs"]] == ["Línea Delta"]
 
 
 def test_quotes_follow_the_calendar(client, freeze):
     ana = token_for(client, CLIENT_ANA)
     route = {"origin": "Guadalajara", "destination": "Ensenada", "equipment": "Seco"}
 
-    freeze(2026, 12, 20)  # last day of the cheapest quote
-    assert data(call_tool(client, ana, "get_quote", **route))["price"] == 71680.0
-    freeze(2026, 12, 21)  # it expired; the next cheapest takes over
-    assert data(call_tool(client, ana, "get_quote", **route))["price"] == 73920.0
-    freeze(2027, 3, 1)  # everything expired
+    freeze(2026, 12, 16)  # last day of the shortest-lived cost behind the price
+    assert data(call_tool(client, ana, "get_quote", **route))["price"] == 75000.0
+    freeze(2026, 12, 17)  # that cost expired: Delta's 90,000 now counts, rounded up to the peso
+    assert data(call_tool(client, ana, "get_quote", **route))["price"] == 83334.0
+    freeze(2026, 12, 21)  # a second cost expired: fewer than three are left
     assert data(call_tool(client, ana, "get_quote", **route))["available"] is False
 
 
-def test_a_route_nobody_quoted_has_no_price(client, freeze):
-    quote = data(call_tool(client, token_for(client, CLIENT_ANA), "get_quote", origin="Monterrey",
-                           destination="Mérida", equipment="Seco"))  # fmt: skip
+@pytest.mark.parametrize(
+    "route",
+    [
+        {"origin": "Monterrey", "destination": "Mérida", "equipment": "Seco"},  # no costs
+        {"origin": "Culiacán", "destination": "Ensenada", "equipment": "Seco"},  # only two
+        {"origin": "Hermosillo", "destination": "Tijuana", "equipment": "Seco"},  # only one
+    ],
+)
+def test_without_three_current_costs_there_is_no_price(client, freeze, route):
+    quote = data(call_tool(client, token_for(client, CLIENT_ANA), "get_quote", **route))
 
     assert quote["available"] is False
     assert "price" not in quote
+    assert "automatic price" in quote["message"]
+
+
+def test_the_team_is_told_how_many_costs_are_missing(client, freeze):
+    quote = data(call_tool(client, token_for(client, TEAM), "get_quote", origin="Culiacán",
+                           destination="Ensenada", equipment="Seco"))  # fmt: skip
+
+    assert (quote["current_costs"], quote["costs_needed"]) == (2, 3)
 
 
 @pytest.mark.parametrize(

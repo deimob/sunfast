@@ -1,4 +1,11 @@
-"""Price quotes: the cheapest current provider cost plus the margin.
+"""Price quotes. The rule, in full:
+
+    price = average(the N lowest current provider costs) / (1 - margin), rounded up to the peso
+
+- A cost is current while `quoted_on + valid_days` has not passed (that last day still counts).
+- Each provider counts once, with its most recent cost, and the equipment must match.
+- N (`quote_sample_size`) and the margin come from `business_settings`.
+- With fewer than N current costs there is no automatic price.
 
 All numbers are computed here, never typed by a model (AGENTS.md directive 19).
 """
@@ -21,16 +28,28 @@ from services.lookups import resolve_code, resolve_place
 from services.trips import pesos
 
 BPS = 10_000
+CENTS_PER_PESO = 100
+NO_PRICE = "There is no automatic price for this route. Ask the team to quote it."
 
 
-def price_with_margin(cost_cents: int, margin_bps: int) -> int:
-    """Cost plus margin over cost, rounded to the nearest centavo (half up)."""
-    return (cost_cents * (BPS + margin_bps) + BPS // 2) // BPS
+def price_from_costs(costs_cents: list[int], margin_bps: int) -> int:
+    """average(costs) / (1 - margin), rounded up to a whole peso, in centavos (integer math)."""
+    numerator = sum(costs_cents) * BPS
+    denominator = len(costs_cents) * (BPS - margin_bps) * CENTS_PER_PESO
+    return -(-numerator // denominator) * CENTS_PER_PESO
 
 
-def _current_quotes(session: Session, route: tuple[int, int, str], today: date) -> list[dict]:
-    """Each provider's latest quote that has not expired, cheapest first."""
-    origin_id, destination_id, equipment = route
+def settings(session: Session) -> BusinessSetting:
+    row = session.get(BusinessSetting, 1)
+    if row is None:
+        raise MissingSettingError("The business_settings row is missing")
+    return row
+
+
+def current_quotes(
+    session: Session, origin_id: int, destination_id: int, equipment: str, today: date
+) -> list[dict]:
+    """Each provider's most recent cost for the route, if still current; cheapest first."""
     rows = session.execute(
         select(Provider.name, ProviderCost)
         .join(ProviderCost, ProviderCost.provider_id == Provider.id)
@@ -56,63 +75,60 @@ def _current_quotes(session: Session, route: tuple[int, int, str], today: date) 
     return sorted(current, key=lambda quote: (quote["cost_cents"], quote["provider"]))
 
 
-def margin_setting(session: Session) -> BusinessSetting:
-    margin = session.get(BusinessSetting, 1)
-    if margin is None:
-        raise MissingSettingError("The business_settings row is missing")
-    return margin
-
-
 def current_price_cents(
     session: Session, origin_id: int, destination_id: int, equipment: str, today: date
 ) -> int | None:
-    """The price a client pays today for a route, or None when no quote is current."""
-    margin = margin_setting(session)
-    quotes = _current_quotes(session, (origin_id, destination_id, equipment), today)
-    return price_with_margin(quotes[0]["cost_cents"], margin.margin_bps) if quotes else None
+    """The automatic price for a route today, or None when there are too few current costs."""
+    rules = settings(session)
+    quotes = current_quotes(session, origin_id, destination_id, equipment, today)
+    if len(quotes) < rules.quote_sample_size:
+        return None
+    lowest = quotes[: rules.quote_sample_size]
+    return price_from_costs([quote["cost_cents"] for quote in lowest], rules.margin_bps)
+
+
+def _cost_line(quote: dict) -> dict[str, Any]:
+    return {
+        "provider": quote["provider"],
+        "cost": pesos(quote["cost_cents"]),
+        "valid_until": quote["valid_until"].isoformat(),
+    }
 
 
 def get_quote(
     session: Session, viewer: Viewer, origin: str, destination: str, equipment: str, today: date
 ) -> dict[str, Any]:
-    margin = margin_setting(session)
+    rules = settings(session)
     origin_place = resolve_place(session, origin)
     destination_place = resolve_place(session, destination)
     equipment_code = resolve_code(session, EquipmentType, equipment)
-    route = (origin_place.id, destination_place.id, equipment_code)
-    equipment_label = session.scalar(
-        select(EquipmentType.label).where(EquipmentType.code == equipment_code)
-    )
     answer: dict[str, Any] = {
         "origin": origin_place.name,
         "destination": destination_place.name,
-        "equipment": equipment_label,
+        "equipment": session.scalar(
+            select(EquipmentType.label).where(EquipmentType.code == equipment_code)
+        ),
     }
-    quotes = _current_quotes(session, route, today)
-    if not quotes:
-        return {
-            **answer,
-            "available": False,
-            "message": "There is no current price for this route. Ask the team to quote it.",
-        }
-    best = quotes[0]
+    quotes = current_quotes(session, origin_place.id, destination_place.id, equipment_code, today)
+    if len(quotes) < rules.quote_sample_size:
+        answer |= {"available": False, "message": NO_PRICE}
+        if viewer.is_team:
+            answer |= {"current_costs": len(quotes), "costs_needed": rules.quote_sample_size}
+        return answer
+
+    used = quotes[: rules.quote_sample_size]
+    costs = [quote["cost_cents"] for quote in used]
     answer |= {
         "available": True,
-        "price": pesos(price_with_margin(best["cost_cents"], margin.margin_bps)),
-        "valid_until": best["valid_until"].isoformat(),
+        "price": pesos(price_from_costs(costs, rules.margin_bps)),
+        # The price holds only while every cost behind it does.
+        "valid_until": min(quote["valid_until"] for quote in used).isoformat(),
     }
     if viewer.is_team:
         answer |= {
-            "provider": best["provider"],
-            "provider_cost": pesos(best["cost_cents"]),
-            "margin_percent": margin.margin_bps / 100,
-            "other_current_quotes": [
-                {
-                    "provider": quote["provider"],
-                    "cost": pesos(quote["cost_cents"]),
-                    "valid_until": quote["valid_until"].isoformat(),
-                }
-                for quote in quotes[1:]
-            ],
+            "costs_used": [_cost_line(quote) for quote in used],
+            "average_cost": round(sum(costs) / len(costs) / CENTS_PER_PESO, 2),
+            "margin_percent": rules.margin_bps / 100,
+            "other_current_costs": [_cost_line(quote) for quote in quotes[len(used) :]],
         }
     return answer

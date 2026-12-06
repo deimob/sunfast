@@ -34,7 +34,7 @@ def test_a_client_request_creates_a_trip_at_once(client, sessions):
 
     trip = answer["trip"]
     assert answer["created"] is True
-    assert (trip["folio"], trip["status"], trip["price"]) == ("20432", "Por confirmar", 47040.0)
+    assert (trip["folio"], trip["status"], trip["price"]) == ("20432", "Por confirmar", 50000.0)
     assert (trip["origin"], trip["destination"], trip["equipment"]) == (
         "Hermosillo, Son.",
         "Tijuana, B.C.",
@@ -93,7 +93,7 @@ def test_a_route_without_a_current_price_cannot_be_requested(client, sessions):
     result = call_tool(client, token_for(client, ANA), "request_transport", **route)
 
     assert result["isError"]
-    assert "no current price" in result["content"][0]["text"]
+    assert "no automatic price" in result["content"][0]["text"]
     assert trip_count(sessions) == before
 
 

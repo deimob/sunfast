@@ -91,7 +91,7 @@ def request_transport(
     )
     if price is None:
         raise AccessError(
-            "There is no current price for this route, so it cannot be requested. "
+            "There is no automatic price for this route, so it cannot be requested. "
             "Ask the team to quote it."
         )
     for attempt in range(FOLIO_ATTEMPTS):

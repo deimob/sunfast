@@ -45,7 +45,8 @@ Tables (all in `backend/src/core/models.py` and `logistics_models.py`):
 - `provider_costs`: **internal** price quotes per provider and route, valid for `valid_days`
 - `providers`, `places`: names used by the tables above
 - `trip_statuses`, `equipment_types`: fixed lists set by migrations, not editable at runtime
-- `business_settings`: the margin over provider cost, in hundredths of a percent (1200 = 12%)
+- `business_settings`: the margin as a share of the price, in hundredths of a percent (1200 = 12%),
+  and how many of the lowest costs set a price (3)
 
 Money is stored as whole centavos. Client-facing code must read `trips` and non-internal documents
 only, and never join `trip_costs`, `provider_costs` or `providers`.
@@ -78,10 +79,12 @@ A client sees only its own company's trips and only non-internal documents. A tr
 answers exactly like one that does not exist. The team sees every company, plus the provider, the
 provider cost, the gross margin, internal documents and how each quote was built.
 
-A quote is the cheapest current provider cost plus the margin from `business_settings`
-(price = cost x (1 + margin), rounded to the centavo). Each provider counts once, with its latest
-quote, and a quote is current until `quoted_on + valid_days` inclusive. With no current quote the
-tool says so and never estimates.
+Quote rule: `price = average(the 3 lowest current provider costs) / (1 - margin)`, rounded up to the
+peso. A cost is current through `quoted_on + valid_days` (that last day counts). Each provider counts
+once, with its most recent cost, and the equipment type must match. With fewer than three current
+costs there is no automatic price: `get_quote` says so and `request_transport` refuses. The margin
+(`margin_bps`) and the number of costs (`quote_sample_size`) are in `business_settings`, and the
+database refuses a margin of 100% or more. A price is valid until the first of its costs expires.
 
 ## Connect from Claude
 

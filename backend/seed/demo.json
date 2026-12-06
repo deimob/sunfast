@@ -1,6 +1,7 @@
 {
   "hoy": "2026-12-05",
   "margen": 0.12,
+  "costos_para_cotizar": 3,
   "usuarios": [
     { "email": "ana@uno.example",    "codigo": "UNO-DEMO-2026",    "nombre": "Ana Ríos",    "empresa": "Agrícola Demo Uno", "rol": "cliente" },
     { "email": "beto@dos.example",   "codigo": "DOS-DEMO-2026",    "nombre": "Beto Luna",   "empresa": "Empaques Demo Dos", "rol": "cliente" },

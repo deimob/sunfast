@@ -51,9 +51,14 @@ class BusinessSetting(Base):
     """The one row of business parameters. A missing row is an error where it is needed."""
 
     __tablename__ = "business_settings"
+    __table_args__ = (
+        CheckConstraint("margin_bps >= 0 AND margin_bps < 10000", name="ck_business_margin"),
+        CheckConstraint("quote_sample_size >= 1", name="ck_business_sample"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    margin_bps: Mapped[int]  # margin over provider cost, in hundredths of a percent
+    margin_bps: Mapped[int]  # share of the price that is margin, in hundredths of a percent
+    quote_sample_size: Mapped[int]  # how many of the lowest current costs set a price
 
 
 class Trip(Base):

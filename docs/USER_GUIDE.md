@@ -42,7 +42,7 @@ words. Some examples:
   price, and the team then assigns a carrier. Asking twice for the same trip does not create two.
 
 Claude shows the answer from the server. Prices come only from the server: if it says there is no
-current price for a route, ask your contact to quote it. You see your own company's trips only.
+automatic price for a route, ask your contact to quote it. You see your own company's trips only.
 
 To check that the connection works, type: "Use the hello tool to greet me."
 

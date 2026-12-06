@@ -41,7 +41,8 @@ def test_the_demo_file_loads_completely(sessions, loaded):
         assert count(session, Place) == 8
         assert count(session, TripCost) == 5
         assert count(session, TripDocument) == 12
-        assert session.get(BusinessSetting, 1).margin_bps == 1200
+        settings = session.get(BusinessSetting, 1)
+        assert (settings.margin_bps, settings.quote_sample_size) == (1200, 3)
 
 
 def test_a_trip_keeps_client_and_internal_data_apart(sessions, loaded):
