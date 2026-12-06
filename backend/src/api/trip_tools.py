@@ -88,7 +88,12 @@ def register_trip_tools(server: MCPServer, sessions: sessionmaker[Session]) -> N
         Only call this when the user has clearly asked to place the request, and ask for any
         detail they have not given (route, equipment, product, load date as YYYY-MM-DD); never
         guess one. `company` is for team members only. Repeating the same request does not
-        create a second trip. Tell the user the folio and price exactly as returned.
+        create a second trip.
+
+        Always confirm to the user, in the same reply, with the folio, status, route, equipment,
+        product, load date and price exactly as returned. If `created` is false, say the request
+        already existed. Say only what the result states: no notice, email or message is sent to
+        the team or to the user, so never claim one was, and never invent a reference.
         """
         today = utcnow().date()
         return await run(
