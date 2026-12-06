@@ -20,6 +20,7 @@ from oauth_flow import (
 from sqlalchemy import text
 
 from cli.users import main as users_cli
+from core import logistics_models  # noqa: F401
 from core.config import MissingSettingError
 from core.models import Base, SecuritySetting
 from main import create_app
@@ -282,8 +283,10 @@ def test_secrets_are_not_stored_in_the_clear(client, sessions):
 
 
 def test_cli_creates_lists_and_reports_errors(sessions, capsys):
-    assert users_cli(["create", "new@example.com", "New", "--code", "another-code-123"]) == 0
-    assert users_cli(["create", "other@example.com", "Other"]) == 0
+    assert users_cli(
+        ["create", "new@example.com", "New", "--role", "team", "--code", "another-code-123"]
+    ) == 0
+    assert users_cli(["create", "other@example.com", "Other", "--role", "team"]) == 0
     generated = capsys.readouterr().out.split()[-1]
     assert users_cli(["list"]) == 0
     listing = capsys.readouterr().out
@@ -291,7 +294,8 @@ def test_cli_creates_lists_and_reports_errors(sessions, capsys):
     assert "another-code-123" not in listing
     assert generated not in listing
     assert users_cli(["disable", "nobody@example.com"]) == 1
-    assert users_cli(["create", "short@example.com", "Short", "--code", "abc"]) == 1
+    short = ["create", "short@example.com", "Short", "--role", "team", "--code", "abc"]
+    assert users_cli(short) == 1
 
 
 def test_migrations_match_models_and_have_one_head(sessions):

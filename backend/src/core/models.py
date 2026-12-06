@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, String, Text
+from sqlalchemy import CheckConstraint, ForeignKey, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from core.clock import utcnow
@@ -12,15 +12,38 @@ class Base(DeclarativeBase):
     pass
 
 
+class Company(Base):
+    """A client company. Its users see only its own trips."""
+
+    __tablename__ = "companies"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), unique=True)
+
+
 class User(Base):
-    """A person who may sign in. Only the hash of their access code is stored."""
+    """A person who may sign in. Only the hash of their access code is stored.
+
+    A client belongs to one company; a team member belongs to none and sees every company.
+    """
 
     __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint(
+            (
+                "(role = 'client' AND company_id IS NOT NULL)"
+                " OR (role = 'team' AND company_id IS NULL)"
+            ),
+            name="ck_users_role_company",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(254), unique=True)
     name: Mapped[str] = mapped_column(String(200))
     code_hash: Mapped[str] = mapped_column(String(100), deferred=True)
+    role: Mapped[str] = mapped_column(String(10))
+    company_id: Mapped[int | None] = mapped_column(ForeignKey("companies.id"))
     is_active: Mapped[bool] = mapped_column(default=True)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 

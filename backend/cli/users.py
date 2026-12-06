@@ -13,6 +13,8 @@ def _parser() -> argparse.ArgumentParser:
     create = commands.add_parser("create", help="add a user; prints the access code")
     create.add_argument("email")
     create.add_argument("name")
+    create.add_argument("--role", required=True, choices=accounts.ROLES)
+    create.add_argument("--company", help="company name; required for clients")
     create.add_argument("--code", help="use this access code instead of a generated one")
     reset = commands.add_parser("reset-code", help="replace a user's access code")
     reset.add_argument("email")
@@ -37,7 +39,9 @@ def main(argv: list[str] | None = None) -> int:
         try:
             match args.command:
                 case "create":
-                    code = accounts.create_user(session, args.email, args.name, args.code)
+                    code = accounts.create_user(
+                        session, args.email, args.name, args.role, args.company, args.code
+                    )
                     _show_code(code, args.code is None)
                 case "reset-code":
                     code = accounts.reset_code(session, args.email, args.code)
@@ -48,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
                 case "list":
                     for user in accounts.list_users(session):
                         state = "active" if user.is_active else "disabled"
-                        print(f"{user.email}\t{state}\t{user.name}")
+                        print(f"{user.email}\t{state}\t{user.role}\t{user.name}")
         except accounts.AccountError as error:
             print(error, file=sys.stderr)
             return 1

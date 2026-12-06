@@ -21,16 +21,40 @@ docker compose up -d --build
 Only you create users, from the server. Each user signs in with their email and an access code.
 
 ```powershell
-docker compose exec mcp python -m cli.users create ana@example.com "Ana"
+docker compose exec mcp python -m cli.users create ana@example.com "Ana" --role client --company "Company name"
 ```
 
-The command prints a generated code once; give it to the user over a private channel. Pass
+A client belongs to one company and sees only its trips; a team member (`--role team`, no company) sees
+everything. The company must already exist. The command prints a generated code once; give it to the user over a private channel. Pass
 `--code <code>` to choose it yourself (10 to 72 characters). Other commands: `list`,
 `reset-code <email>`, `disable <email>` and `enable <email>`. Disabling a user or resetting their
 code ends their sessions at once.
 
 Sign-in limits (token lifetimes, failed attempts, lockout time) are in the `security_settings`
 table, set by the migration that created it. The server stops with an error if that row is missing.
+
+## Data
+
+Tables (all in `backend/src/core/models.py` and `logistics_models.py`):
+
+- `companies`, `users` (role `client` or `team`; a client has a company, a team member has none)
+- `trips`: what a client may see (route, dates, unit, driver, GPS link, invoice, price)
+- `trip_costs`: **internal**, one row per trip with the provider and what they charge us
+- `trip_documents`: files per trip; `internal` ones are for the team only
+- `provider_costs`: **internal** price quotes per provider and route, valid for `valid_days`
+- `providers`, `places`: names used by the tables above
+- `trip_statuses`, `equipment_types`: fixed lists set by migrations, not editable at runtime
+- `business_settings`: the margin over provider cost, in hundredths of a percent (1200 = 12%)
+
+Money is stored as whole centavos. Client-facing code must read `trips` and non-internal documents
+only, and never join `trip_costs`, `provider_costs` or `providers`.
+
+Load the demo data (adds what is missing and never changes existing rows). The file also holds demo
+access codes, so use it only on a demo server:
+
+```powershell
+docker compose run --rm --no-deps -v "${PWD}\backend\seed:/seed:ro" migrate python -m cli.seed /seed/demo.json
+```
 
 ## Connect from Claude
 
@@ -83,7 +107,8 @@ python -m venv .venv
 - `backend/src/core/oauth_provider.py`: the SDK's OAuth provider interface, backed by the database
 - `backend/src/services/oauth_store.py`: clients, pending sign-ins, codes and tokens
 - `backend/src/api/login.py`: the sign-in page
-- `backend/src/core/models.py`: database tables
+- `backend/src/core/models.py`, `logistics_models.py`: database tables
+- `backend/src/services/seed.py`, `backend/cli/seed.py`: demo data loader (`backend/seed/demo.json`)
 - `backend/src/services/accounts.py`: users, access codes and the sign-in check
 - `backend/cli/users.py`: user commands
 - `backend/migrations/`: database schema (Alembic), applied by the `migrate` container

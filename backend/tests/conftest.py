@@ -7,6 +7,7 @@ from alembic.config import Config
 from starlette.testclient import TestClient
 
 from core.database import session_factory
+from core.models import Company
 from main import create_app
 from services import accounts
 
@@ -45,4 +46,6 @@ def client(app):
 def user(sessions):
     """Ana, an active user."""
     with sessions() as session:
-        accounts.create_user(session, EMAIL, "Ana", CODE)
+        session.add(Company(name="Test Co"))
+        session.commit()
+        accounts.create_user(session, EMAIL, "Ana", "client", "Test Co", CODE)

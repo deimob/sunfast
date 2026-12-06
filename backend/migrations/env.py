@@ -1,6 +1,7 @@
 from alembic import context
 from sqlalchemy import create_engine
 
+from core import logistics_models  # noqa: F401  (registers the tables)
 from core.config import require
 from core.models import Base
 

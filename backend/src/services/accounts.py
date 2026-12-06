@@ -9,8 +9,9 @@ from sqlalchemy.orm import Session
 
 from core.clock import utcnow
 from core.config import MissingSettingError
-from core.models import LoginFailure, OAuthToken, SecuritySetting, User
+from core.models import Company, LoginFailure, OAuthToken, SecuritySetting, User
 
+ROLES = ("client", "team")
 MIN_CODE_LENGTH = 10
 MAX_CODE_LENGTH = 72  # bcrypt ignores everything after 72 bytes
 
@@ -57,16 +58,37 @@ def _checked_code(code: str | None) -> str:
     return code
 
 
-def create_user(session: Session, email: str, name: str, code: str | None = None) -> str:
-    """Create a user and return their access code (generated when not given)."""
+def create_user(
+    session: Session,
+    email: str,
+    name: str,
+    role: str,
+    company: str | None = None,
+    code: str | None = None,
+) -> str:
+    """Create a user and return their access code (generated when not given).
+
+    A client needs the name of an existing company; a team member has none.
+    """
     email = _normalise_email(email)
     name = name.strip()
     if "@" not in email or not name:
         raise AccountError("A valid email and a name are required")
+    if role not in ROLES:
+        raise AccountError(f"The role must be one of: {', '.join(ROLES)}")
+    if (role == "client") != bool(company):
+        raise AccountError("A client needs a company; a team member has none")
+    company_id = None
+    if company:
+        company_id = session.scalar(select(Company.id).where(Company.name == company))
+        if company_id is None:
+            raise AccountError(f"No company is named {company!r}")
     if session.scalar(select(User.id).where(User.email == email)) is not None:
         raise AccountError("A user with that email already exists")
     code = _checked_code(code)
-    session.add(User(email=email, name=name, code_hash=_hash_code(code)))
+    session.add(
+        User(email=email, name=name, role=role, company_id=company_id, code_hash=_hash_code(code))
+    )
     session.commit()
     return code
 
