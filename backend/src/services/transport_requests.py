@@ -126,7 +126,8 @@ def request_transport(
 
 def _answer(session: Session, viewer: Viewer, folio: str, created: bool) -> dict[str, Any]:
     message = (
-        "Request registered. The team will assign a carrier and update the status."
+        "Request registered with the status shown. A carrier is assigned later and the status "
+        "changes then; ask for this folio to see updates."
         if created
         else "This request was already registered; nothing new was created."
     )
