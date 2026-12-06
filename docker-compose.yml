@@ -1,11 +1,30 @@
 name: sunfast
 
 services:
-  mcp:
+  migrate:
     build: ./backend
+    image: sunfast-backend
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      DATABASE_URL: sqlite:////app/data/sunfast.db
+    volumes:
+      - data:/app/data
+
+  mcp:
+    image: sunfast-backend
     restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     ports:
       # Loopback only: the sole way in from outside is the ngrok tunnel.
       - "127.0.0.1:${MCP_HOST_PORT?Set MCP_HOST_PORT in .env}:8000"
     environment:
+      DATABASE_URL: sqlite:////app/data/sunfast.db
       MCP_ALLOWED_HOSTS: ${MCP_ALLOWED_HOSTS?Set MCP_ALLOWED_HOSTS in .env}
+      PUBLIC_URL: ${PUBLIC_URL?Set PUBLIC_URL in .env}
+    volumes:
+      - data:/app/data
+
+volumes:
+  data:

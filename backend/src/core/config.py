@@ -13,3 +13,11 @@ def require_list(name: str) -> list[str]:
     if not values:
         raise MissingSettingError(f"Environment variable {name} is required")
     return values
+
+
+def require(name: str) -> str:
+    """Return the value of a required environment variable."""
+    value = os.environ.get(name, "").strip()
+    if not value:
+        raise MissingSettingError(f"Environment variable {name} is required")
+    return value

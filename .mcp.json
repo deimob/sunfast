@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "sunfast": {
+      "type": "http",
+      "url": "https://laboring-deferral-flagpole.ngrok-free.dev/mcp"
+    }
+  }
+}
