@@ -56,12 +56,26 @@ def _current_quotes(session: Session, route: tuple[int, int, str], today: date) 
     return sorted(current, key=lambda quote: (quote["cost_cents"], quote["provider"]))
 
 
-def get_quote(
-    session: Session, viewer: Viewer, origin: str, destination: str, equipment: str, today: date
-) -> dict[str, Any]:
+def margin_setting(session: Session) -> BusinessSetting:
     margin = session.get(BusinessSetting, 1)
     if margin is None:
         raise MissingSettingError("The business_settings row is missing")
+    return margin
+
+
+def current_price_cents(
+    session: Session, origin_id: int, destination_id: int, equipment: str, today: date
+) -> int | None:
+    """The price a client pays today for a route, or None when no quote is current."""
+    margin = margin_setting(session)
+    quotes = _current_quotes(session, (origin_id, destination_id, equipment), today)
+    return price_with_margin(quotes[0]["cost_cents"], margin.margin_bps) if quotes else None
+
+
+def get_quote(
+    session: Session, viewer: Viewer, origin: str, destination: str, equipment: str, today: date
+) -> dict[str, Any]:
+    margin = margin_setting(session)
     origin_place = resolve_place(session, origin)
     destination_place = resolve_place(session, destination)
     equipment_code = resolve_code(session, EquipmentType, equipment)

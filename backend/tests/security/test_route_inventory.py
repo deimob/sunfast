@@ -17,18 +17,21 @@ PUBLIC_ROUTES = {
     "/.well-known/oauth-protected-resource/mcp": "OAuth discovery metadata, constant.",
 }
 AUTHENTICATED_ROUTES = {"/mcp"}
-TOOLS = ["get_quote", "get_trip", "hello", "list_trips"]
+TOOLS = ["get_quote", "get_trip", "hello", "list_trips", "request_transport"]
+# The only tool that creates anything: a pending trip. Nothing may send, approve or delete.
+CREATING_TOOLS = {"request_transport"}
 
 
 def test_no_unlisted_routes(app):
     assert {route.path for route in app.routes} == set(PUBLIC_ROUTES) | AUTHENTICATED_ROUTES
 
 
-def test_no_unlisted_tools_and_none_can_change_anything(sessions):
+def test_no_unlisted_tools_and_only_one_creates_anything(sessions):
     tools = build_server(sessions=sessions)._tool_manager.list_tools()
 
     assert sorted(tool.name for tool in tools) == TOOLS
-    assert all(tool.annotations.read_only_hint for tool in tools)
+    assert {tool.name for tool in tools if not tool.annotations.read_only_hint} == CREATING_TOOLS
+    assert not any(tool.annotations.destructive_hint for tool in tools)
 
 
 def test_mcp_needs_a_token(client):

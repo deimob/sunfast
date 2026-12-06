@@ -37,6 +37,9 @@ words. Some examples:
 - "What is the status of trip 20418?" or "Send me the documents for trip 20402."
 - "How much would it cost to move a dry load from one city to another?" (name the cities and the
   type of equipment, for example dry or refrigerated)
+- "Request a refrigerated trip of grapes from one city to another, loading on 2026-12-10."
+  Claude will ask for anything missing. The request is registered right away, with its folio and
+  price, and the team then assigns a carrier. Asking twice for the same trip does not create two.
 
 Claude shows the answer from the server. Prices come only from the server: if it says there is no
 current price for a route, ask your contact to quote it. You see your own company's trips only.

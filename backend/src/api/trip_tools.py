@@ -12,10 +12,13 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.clock import utcnow
 from core.config import MissingSettingError
-from services import quotes, trips
+from services import quotes, transport_requests, trips
 from services.access import AccessError, viewer_for
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
+CREATES_RECORD = ToolAnnotations(
+    read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False
+)
 
 
 def register_trip_tools(server: MCPServer, sessions: sessionmaker[Session]) -> None:
@@ -68,5 +71,28 @@ def register_trip_tools(server: MCPServer, sessions: sessionmaker[Session]) -> N
         return await run(
             lambda session, viewer: quotes.get_quote(
                 session, viewer, origin, destination, equipment, today
+            )
+        )
+
+    @server.tool(annotations=CREATES_RECORD)
+    async def request_transport(
+        origin: str,
+        destination: str,
+        equipment: str,
+        product: str,
+        load_date: str,
+        company: str | None = None,
+    ) -> dict[str, Any]:
+        """Request a trip. It is registered immediately, at today's current price for the route.
+
+        Only call this when the user has clearly asked to place the request, and ask for any
+        detail they have not given (route, equipment, product, load date as YYYY-MM-DD); never
+        guess one. `company` is for team members only. Repeating the same request does not
+        create a second trip. Tell the user the folio and price exactly as returned.
+        """
+        today = utcnow().date()
+        return await run(
+            lambda session, viewer: transport_requests.request_transport(
+                session, viewer, origin, destination, equipment, product, load_date, company, today
             )
         )

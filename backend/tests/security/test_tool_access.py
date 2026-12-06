@@ -1,10 +1,9 @@
 """What each kind of user can read through the tools, over the real HTTP path."""
 
 import json
-from datetime import UTC, datetime
 
 import pytest
-from oauth_flow import call_tool, sign_in
+from oauth_flow import call_tool, data, token_for
 
 CLIENT_ANA = ("ana@uno.example", "UNO-DEMO-2026")
 CLIENT_BETO = ("beto@dos.example", "DOS-DEMO-2026")
@@ -19,30 +18,11 @@ INTERNAL_WORDS = [
 pytestmark = pytest.mark.usefixtures("demo")
 
 
-@pytest.fixture
-def freeze(monkeypatch):
-    def set_date(year, month, day):
-        moment = datetime(year, month, day, 12, tzinfo=UTC)
-        monkeypatch.setattr("api.trip_tools.utcnow", lambda: moment)
-
-    set_date(2026, 12, 5)
-    return set_date
-
-
-def token_for(client, credentials):
-    return sign_in(client, *credentials)[1]["access_token"]
-
-
-def data(result):
-    assert not result.get("isError"), result
-    return result["structuredContent"]
-
-
 def folios(result):
     return {trip["folio"] for trip in data(result)["trips"]}
 
 
-def test_every_tool_is_read_only(client):
+def test_every_tool_is_listed_with_its_kind(client):
     token = token_for(client, CLIENT_ANA)
     response = client.post(
         "/mcp",
@@ -51,8 +31,15 @@ def test_every_tool_is_read_only(client):
     )
 
     tools = response.json()["result"]["tools"]
-    assert {tool["name"] for tool in tools} == {"hello", "list_trips", "get_trip", "get_quote"}
-    assert all(tool["annotations"]["readOnlyHint"] for tool in tools)
+    assert {tool["name"] for tool in tools} == {
+        "hello",
+        "list_trips",
+        "get_trip",
+        "get_quote",
+        "request_transport",
+    }
+    read_only = {tool["name"] for tool in tools if tool["annotations"]["readOnlyHint"]}
+    assert read_only == {"hello", "list_trips", "get_trip", "get_quote"}
 
 
 def test_each_client_sees_only_its_own_company(client):

@@ -64,7 +64,15 @@ All tools are read-only and run as the signed-in user (the access token says who
 - `list_trips`: trips with status, route, dates and price; optional status filter
 - `get_trip`: one trip by folio, with unit, driver, tracking link and documents
 - `get_quote`: the current price for a route and equipment type
+- `request_transport`: asks for a trip (route, equipment, product, load date). **It creates the trip
+  at once**, with status "Por confirmar" and the current price, who asked and when. There is no
+  approval step. Asking again for the same thing returns the existing trip. A client can only ask for
+  its own company; the team must name the company. A route with no current quote is refused.
 - `hello`: connection check
+
+Rules not enforced yet (to add later): earliest load date, limits on open requests per company,
+which routes or products are accepted, and automatic carrier assignment. Until then, anyone with an
+account can create trips, so create accounts carefully.
 
 A client sees only its own company's trips and only non-internal documents. A trip of another company
 answers exactly like one that does not exist. The team sees every company, plus the provider, the

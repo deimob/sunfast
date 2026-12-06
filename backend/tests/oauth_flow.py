@@ -107,3 +107,14 @@ def call_tool(client, access_token, name, **arguments):
     )
     assert response.status_code == 200, response.text
     return response.json()["result"]
+
+
+def token_for(client, credentials):
+    """Sign in with (email, code) and return the access token."""
+    return sign_in(client, *credentials)[1]["access_token"]
+
+
+def data(result):
+    """The structured content of a tool result that must not be an error."""
+    assert not result.get("isError"), result
+    return result["structuredContent"]

@@ -1,5 +1,6 @@
 import json
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -58,3 +59,15 @@ def demo(sessions):
     """The demo companies, users, trips and quotes."""
     with sessions() as session:
         seed.load(session, json.loads(DEMO.read_text(encoding="utf-8")))
+
+
+@pytest.fixture
+def freeze(monkeypatch):
+    """Fix the date the tools see as today; call the result with (year, month, day) to move it."""
+
+    def set_date(year, month, day):
+        moment = datetime(year, month, day, 12, tzinfo=UTC)
+        monkeypatch.setattr("api.trip_tools.utcnow", lambda: moment)
+
+    set_date(2026, 12, 5)
+    return set_date

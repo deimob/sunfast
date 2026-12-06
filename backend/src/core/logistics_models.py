@@ -3,7 +3,7 @@
 Money is stored as whole centavos (integers), never floats.
 """
 
-from datetime import date
+from datetime import date, datetime
 
 from sqlalchemy import CheckConstraint, ForeignKey, Index, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
@@ -83,6 +83,9 @@ class Trip(Base):
     gps_url: Mapped[str | None] = mapped_column(String(500))
     invoice: Mapped[str | None] = mapped_column(String(50))
     client_price_cents: Mapped[int]
+    # Set only for trips requested through the tools; null for loaded demo data.
+    requested_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime | None]
 
 
 class TripCost(Base):
