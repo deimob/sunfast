@@ -1,14 +1,18 @@
 FROM python:3.14-slim
 
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/app/src
 WORKDIR /app
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
+COPY alembic.ini .
+COPY migrations ./migrations
+COPY cli ./cli
 COPY src ./src
 
-RUN useradd --no-create-home --shell /usr/sbin/nologin app
+RUN useradd --no-create-home --shell /usr/sbin/nologin app \
+  && mkdir data && chown app data
 USER app
 
 EXPOSE 8000

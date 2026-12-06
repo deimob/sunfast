@@ -1,9 +1,9 @@
 # Logistics MCP server (MVP)
 
 An MCP server where clients will track loads, get quotes and request transportation.
-Current stage: hello world, with a single `hello` tool and no database yet. SQLite is the planned store.
+Current stage: a single `hello` tool, with client accounts in SQLite.
 
-**The `/mcp` endpoint has no authentication.** Add it before any tool touches real data.
+Every request except `/health` needs a personal API key (`Authorization: Bearer <key>`).
 
 ## Run
 
@@ -14,6 +14,28 @@ Copy-Item .env.example .env
 ```powershell
 docker compose up -d --build
 ```
+
+## Client accounts
+
+Only you create accounts, from the server. The key is printed once; only its hash is stored.
+
+```powershell
+docker compose exec mcp python -m cli.users create client@example.com "Client name"
+```
+
+```powershell
+docker compose exec mcp python -m cli.users list
+```
+
+`rotate <email>` replaces a lost or leaked key, `disable <email>` blocks a client and `enable <email>`
+lets them back in. All three take effect on the next request. Keys do not expire.
+
+## Connect from Claude
+
+In Claude: Customize > Connectors > Add > Add custom connector. Enter the MCP URL, choose **API key**
+as the sign-in method, send it as **Authorization: Bearer** and paste the key. Give each person their
+own key. On Team and Enterprise plans the key is set once for the organization, so every member of
+that client shares one account.
 
 ## Expose with ngrok
 
@@ -47,7 +69,7 @@ python -m venv .venv
 ```
 
 ```powershell
-.venv\Scripts\python -m ruff check src tests
+.venv\Scripts\python -m ruff check src cli tests migrations
 ```
 
 ## Layout
@@ -55,4 +77,9 @@ python -m venv .venv
 - `backend/src/main.py`: builds the HTTP app
 - `backend/src/api/server.py`: MCP tools and routes
 - `backend/src/core/config.py`: required environment settings
+- `backend/src/core/auth.py`: API key check on every request; sets `scope["user_id"]`
+- `backend/src/core/models.py`: database tables
+- `backend/src/services/accounts.py`: accounts and keys
+- `backend/cli/users.py`: account commands
+- `backend/migrations/`: database schema (Alembic), applied by the `migrate` container
 - `docker-compose.yml`: the container, published on 127.0.0.1 only
