@@ -71,7 +71,7 @@ All tools are read-only and run as the signed-in user (the access token says who
   its own company; the team must name the company. A route with no current quote is refused.
 - `hello`: connection check
 
-Rules not enforced yet (to add later): earliest load date, limits on open requests per company,
+A load date before today is refused. Rules not enforced yet (to add later): limits on open requests per company,
 which routes or products are accepted, and automatic carrier assignment. Until then, anyone with an
 account can create trips, so create accounts carefully.
 

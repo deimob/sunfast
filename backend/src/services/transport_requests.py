@@ -34,11 +34,14 @@ def _company_id(session: Session, viewer: Viewer, company: str | None) -> int:
     return viewer.company_id
 
 
-def _load_date(text: str) -> date:
+def _load_date(text: str, today: date) -> date:
     try:
-        return date.fromisoformat(text.strip())
+        day = date.fromisoformat(text.strip())
     except ValueError:
         raise AccessError("The load date must look like 2026-12-31.") from None
+    if day < today:
+        raise AccessError(f"The load date cannot be in the past; today is {today.isoformat()}.")
+    return day
 
 
 def _product(text: str) -> str:
@@ -71,7 +74,7 @@ def request_transport(
         raise AccessError("The origin and the destination must be different.")
     equipment_code = resolve_code(session, EquipmentType, equipment)
     product = _product(product)
-    day = _load_date(load_date)
+    day = _load_date(load_date, today)
 
     same_request = select(Trip.folio).where(
         Trip.company_id == company_id,

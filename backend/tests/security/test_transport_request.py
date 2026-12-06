@@ -102,6 +102,8 @@ def test_a_route_without_a_current_price_cannot_be_requested(client, sessions):
     [
         {"load_date": "next friday"},
         {"load_date": "2026-13-45"},
+        {"load_date": "2026-12-04"},
+        {"load_date": "2020-01-01"},
         {"product": "   "},
         {"product": "x" * 201},
         {"destination": "Hermosillo"},
@@ -116,6 +118,19 @@ def test_bad_input_is_explained_and_creates_nothing(client, sessions, bad):
 
     assert result["isError"]
     assert trip_count(sessions) == before
+
+
+def test_a_load_date_of_today_is_accepted(client):
+    answer = data(
+        call_tool(
+            client,
+            token_for(client, ANA),
+            "request_transport",
+            **{**REQUEST, "load_date": "2026-12-05"},
+        )
+    )
+
+    assert answer["created"] is True
 
 
 def test_a_client_cannot_request_for_another_company(client, sessions):
