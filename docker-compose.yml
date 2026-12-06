@@ -1,0 +1,11 @@
+name: sunfast
+
+services:
+  mcp:
+    build: ./backend
+    restart: unless-stopped
+    ports:
+      # Loopback only: the sole way in from outside is the ngrok tunnel.
+      - "127.0.0.1:${MCP_HOST_PORT?Set MCP_HOST_PORT in .env}:8000"
+    environment:
+      MCP_ALLOWED_HOSTS: ${MCP_ALLOWED_HOSTS?Set MCP_ALLOWED_HOSTS in .env}
