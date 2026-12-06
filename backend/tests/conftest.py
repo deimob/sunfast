@@ -1,12 +1,21 @@
+import sys
 from pathlib import Path
 
 import pytest
 from alembic import command
 from alembic.config import Config
+from starlette.testclient import TestClient
 
 from core.database import session_factory
+from main import create_app
+from services import accounts
 
 ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
+HOST = "localhost:8020"
+EMAIL = "ana@example.com"
+CODE = "test-access-code-1"
+
+sys.path.insert(0, str(Path(__file__).parent))
 
 
 @pytest.fixture
@@ -17,3 +26,23 @@ def sessions(monkeypatch, tmp_path):
     factory = session_factory()
     yield factory
     factory.kw["bind"].dispose()
+
+
+@pytest.fixture
+def app(sessions, monkeypatch):
+    monkeypatch.setenv("MCP_ALLOWED_HOSTS", HOST)
+    monkeypatch.setenv("PUBLIC_URL", f"http://{HOST}")
+    return create_app()
+
+
+@pytest.fixture
+def client(app):
+    with TestClient(app, base_url=f"http://{HOST}") as test_client:
+        yield test_client
+
+
+@pytest.fixture
+def user(sessions):
+    """Ana, an active user."""
+    with sessions() as session:
+        accounts.create_user(session, EMAIL, "Ana", CODE)

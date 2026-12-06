@@ -1,9 +1,10 @@
 # Logistics MCP server (MVP)
 
 An MCP server where clients will track loads, get quotes and request transportation.
-Current stage: a single `hello` tool, with client accounts in SQLite.
+Current stage: a single `hello` tool, with sign-in through OAuth 2.1 and users in SQLite.
 
-Every request except `/health` needs a personal API key (`Authorization: Bearer <key>`).
+Every request except the sign-in endpoints and `/health` needs an access token. The client (Claude)
+starts the flow itself: it registers, sends the user to a sign-in page, and gets its own token.
 
 ## Run
 
@@ -15,27 +16,27 @@ Copy-Item .env.example .env
 docker compose up -d --build
 ```
 
-## Client accounts
+## Users
 
-Only you create accounts, from the server. The key is printed once; only its hash is stored.
-
-```powershell
-docker compose exec mcp python -m cli.users create client@example.com "Client name"
-```
+Only you create users, from the server. Each user signs in with their email and an access code.
 
 ```powershell
-docker compose exec mcp python -m cli.users list
+docker compose exec mcp python -m cli.users create ana@example.com "Ana"
 ```
 
-`rotate <email>` replaces a lost or leaked key, `disable <email>` blocks a client and `enable <email>`
-lets them back in. All three take effect on the next request. Keys do not expire.
+The command prints a generated code once; give it to the user over a private channel. Pass
+`--code <code>` to choose it yourself (10 to 72 characters). Other commands: `list`,
+`reset-code <email>`, `disable <email>` and `enable <email>`. Disabling a user or resetting their
+code ends their sessions at once.
+
+Sign-in limits (token lifetimes, failed attempts, lockout time) are in the `security_settings`
+table, set by the migration that created it. The server stops with an error if that row is missing.
 
 ## Connect from Claude
 
-In Claude: Customize > Connectors > Add > Add custom connector. Enter the MCP URL, choose **API key**
-as the sign-in method, send it as **Authorization: Bearer** and paste the key. Give each person their
-own key. On Team and Enterprise plans the key is set once for the organization, so every member of
-that client shares one account.
+In Claude: Customize > Connectors > Add > Add custom connector, enter `<PUBLIC_URL>/mcp` and
+choose OAuth when asked. Claude opens the sign-in page; the user enters their email and code and
+Claude gets its token on its own. `PUBLIC_URL` in `.env` must be the same address (the ngrok URL).
 
 ## Expose with ngrok
 
@@ -77,9 +78,11 @@ python -m venv .venv
 - `backend/src/main.py`: builds the HTTP app
 - `backend/src/api/server.py`: MCP tools and routes
 - `backend/src/core/config.py`: required environment settings
-- `backend/src/core/auth.py`: API key check on every request; sets `scope["user_id"]`
+- `backend/src/core/oauth_provider.py`: the SDK's OAuth provider interface, backed by the database
+- `backend/src/services/oauth_store.py`: clients, pending sign-ins, codes and tokens
+- `backend/src/api/login.py`: the sign-in page
 - `backend/src/core/models.py`: database tables
-- `backend/src/services/accounts.py`: accounts and keys
-- `backend/cli/users.py`: account commands
+- `backend/src/services/accounts.py`: users, access codes and the sign-in check
+- `backend/cli/users.py`: user commands
 - `backend/migrations/`: database schema (Alembic), applied by the `migrate` container
 - `docker-compose.yml`: the container, published on 127.0.0.1 only

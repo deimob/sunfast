@@ -1,104 +1,297 @@
+import json
+from urllib.parse import parse_qs, urlparse
+
 import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
-from conftest import ALEMBIC_INI
+from conftest import ALEMBIC_INI, CODE, EMAIL, HOST
+from oauth_flow import (
+    CALLBACK,
+    call_mcp,
+    pkce,
+    register,
+    sign_in,
+    start,
+    submit,
+    token_request,
+)
 from sqlalchemy import text
-from starlette.testclient import TestClient
 
 from cli.users import main as users_cli
 from core.config import MissingSettingError
-from core.models import Base
+from core.models import Base, SecuritySetting
 from main import create_app
 from services import accounts
 
-HOST = "localhost:8020"
-EMAIL = "client@example.com"
-PING = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
+pytestmark = pytest.mark.usefixtures("user")
 
 
-@pytest.fixture
-def key(sessions):
-    with sessions() as session:
-        return accounts.create_user(session, f"  {EMAIL.upper()} ", "Client")
+def test_discovery_points_clients_to_the_flow(client):
+    resource = client.get("/.well-known/oauth-protected-resource/mcp").json()
+    server = client.get("/.well-known/oauth-authorization-server").json()
+
+    assert resource["authorization_servers"] == [f"http://{HOST}"]
+    assert server["code_challenge_methods_supported"] == ["S256"]
+    assert server["registration_endpoint"].endswith("/register")
 
 
-@pytest.fixture
-def client(sessions, monkeypatch):
-    monkeypatch.setenv("MCP_ALLOWED_HOSTS", HOST)
-    with TestClient(create_app(), base_url=f"http://{HOST}") as test_client:
-        yield test_client
-
-
-def call(client, authorization=None):
-    headers = {"Accept": "application/json, text/event-stream"}
-    if authorization is not None:
-        headers["Authorization"] = authorization
-    return client.post("/mcp", json=PING, headers=headers)
-
-
-def test_valid_key_gets_in(client, key):
-    assert call(client, f"Bearer {key}").status_code == 200
-
-
-@pytest.mark.parametrize("authorization", [None, "", "Bearer ", "Bearer sfk_wrong", "Basic x"])
-def test_everything_else_is_refused(client, key, authorization):
-    response = call(client, authorization)
+def test_unauthenticated_mcp_tells_the_client_where_to_sign_in(client):
+    response = call_mcp(client)
 
     assert response.status_code == 401
-    assert response.headers["WWW-Authenticate"] == "Bearer"
-    assert response.json()["code"] == "invalid_api_key"
+    assert "oauth-protected-resource" in response.headers["WWW-Authenticate"]
 
 
-def test_key_without_bearer_scheme_is_refused(client, key):
-    assert call(client, key).status_code == 401
+@pytest.mark.parametrize("auth_method", ["client_secret_post", "none"])
+def test_client_runs_the_whole_flow_alone(client, auth_method):
+    _, tokens = sign_in(client, EMAIL, CODE, auth_method)
+
+    assert call_mcp(client, tokens["access_token"]).status_code == 200
 
 
-def test_health_stays_public(client):
-    assert client.get("/health").status_code == 200
+def test_state_comes_back_to_the_client(client):
+    registered = register(client)
+    _, challenge = pkce()
+    response = submit(client, start(client, registered, challenge, state="abc"), EMAIL, CODE)
+
+    query = parse_qs(urlparse(response.headers["location"]).query)
+    assert response.headers["location"].startswith(CALLBACK)
+    assert query["state"] == ["abc"]
 
 
-def test_unknown_paths_need_a_key(client):
-    assert client.get("/anything").status_code == 401
+@pytest.mark.parametrize(
+    ("email", "code"), [(EMAIL, "wrong-code-123"), ("nobody@example.com", CODE), (EMAIL, "x" * 500)]
+)
+def test_wrong_credentials_get_the_same_answer(client, email, code):
+    registered = register(client)
+    response = submit(client, start(client, registered, pkce()[1]), email, code)
+
+    assert response.status_code == 401
+    assert "Wrong email or code." in response.text
+    assert "location" not in response.headers
 
 
-def test_disable_and_enable(client, sessions, key):
+def test_email_is_matched_ignoring_case_and_spaces(client):
+    registered = register(client)
+    response = submit(client, start(client, registered, pkce()[1]), f"  {EMAIL.upper()} ", CODE)
+
+    assert response.status_code == 303
+
+
+def test_pkce_verifier_is_checked(client):
+    registered = register(client)
+    _, challenge = pkce()
+    redirect = submit(client, start(client, registered, challenge), EMAIL, CODE).headers["location"]
+    code = parse_qs(urlparse(redirect).query)["code"][0]
+
+    response = token_request(
+        client,
+        registered,
+        grant_type="authorization_code",
+        code=code,
+        redirect_uri=CALLBACK,
+        code_verifier=pkce()[0],
+    )
+
+    assert response.status_code == 400
+
+
+def test_authorization_code_works_once(client):
+    registered = register(client)
+    verifier, challenge = pkce()
+    redirect = submit(client, start(client, registered, challenge), EMAIL, CODE).headers["location"]
+    fields = {
+        "grant_type": "authorization_code",
+        "code": parse_qs(urlparse(redirect).query)["code"][0],
+        "redirect_uri": CALLBACK,
+        "code_verifier": verifier,
+    }
+
+    assert token_request(client, registered, **fields).status_code == 200
+    assert token_request(client, registered, **fields).status_code == 400
+
+
+def test_another_client_cannot_spend_the_code(client):
+    registered, other = register(client), register(client)
+    verifier, challenge = pkce()
+    redirect = submit(client, start(client, registered, challenge), EMAIL, CODE).headers["location"]
+
+    response = token_request(
+        client,
+        other,
+        grant_type="authorization_code",
+        code=parse_qs(urlparse(redirect).query)["code"][0],
+        redirect_uri=CALLBACK,
+        code_verifier=verifier,
+    )
+
+    assert response.status_code == 400
+
+
+def test_unregistered_redirect_uri_never_reaches_the_login_page(client):
+    registered = register(client)
+    response = client.get(
+        "/authorize",
+        params={
+            "response_type": "code",
+            "client_id": registered["client_id"],
+            "redirect_uri": "https://evil.example/steal",
+            "code_challenge": pkce()[1],
+            "code_challenge_method": "S256",
+        },
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 400
+    assert "location" not in response.headers
+
+
+def test_authorize_without_pkce_is_refused(client):
+    registered = register(client)
+    response = client.get(
+        "/authorize",
+        params={
+            "response_type": "code",
+            "client_id": registered["client_id"],
+            "redirect_uri": CALLBACK,
+        },
+        follow_redirects=False,
+    )
+
+    assert "/login" not in response.headers.get("location", "")
+
+
+def test_refresh_rotates_the_pair(client):
+    registered, tokens = sign_in(client, EMAIL, CODE)
+
+    response = token_request(
+        client, registered, grant_type="refresh_token", refresh_token=tokens["refresh_token"]
+    )
+    new = response.json()
+
+    assert response.status_code == 200
+    assert call_mcp(client, tokens["access_token"]).status_code == 401
+    assert call_mcp(client, new["access_token"]).status_code == 200
+    reuse = token_request(
+        client, registered, grant_type="refresh_token", refresh_token=tokens["refresh_token"]
+    )
+    assert reuse.status_code == 400
+
+
+def test_revoking_ends_the_session(client):
+    registered, tokens = sign_in(client, EMAIL, CODE)
+
+    client.post("/revoke", data={**registered, "token": tokens["access_token"]})
+
+    assert call_mcp(client, tokens["access_token"]).status_code == 401
+
+
+def test_public_client_can_revoke_with_an_empty_secret(client):
+    registered, tokens = sign_in(client, EMAIL, CODE, "none")
+
+    response = client.post(
+        "/revoke",
+        data={"token": tokens["access_token"], "client_id": registered["client_id"],
+              "client_secret": ""},
+    )
+
+    assert response.status_code == 200
+    assert call_mcp(client, tokens["access_token"]).status_code == 401
+
+
+def test_disabled_user_loses_access_at_once(client, sessions):
+    _, tokens = sign_in(client, EMAIL, CODE)
     with sessions() as session:
         accounts.set_active(session, EMAIL, False)
-    assert call(client, f"Bearer {key}").status_code == 401
+
+    assert call_mcp(client, tokens["access_token"]).status_code == 401
+    registered = register(client)
+    assert submit(client, start(client, registered, pkce()[1]), EMAIL, CODE).status_code == 401
 
     with sessions() as session:
         accounts.set_active(session, EMAIL, True)
-    assert call(client, f"Bearer {key}").status_code == 200
+    assert sign_in(client, EMAIL, CODE)[1]["access_token"]
 
 
-def test_rotation_kills_the_old_key(client, sessions, key):
+def test_new_code_kills_old_sessions_and_old_code(client, sessions):
+    _, tokens = sign_in(client, EMAIL, CODE)
     with sessions() as session:
-        new_key = accounts.rotate_key(session, EMAIL)
+        new_code = accounts.reset_code(session, EMAIL)
 
-    assert call(client, f"Bearer {key}").status_code == 401
-    assert call(client, f"Bearer {new_key}").status_code == 200
+    assert call_mcp(client, tokens["access_token"]).status_code == 401
+    registered = register(client)
+    assert submit(client, start(client, registered, pkce()[1]), EMAIL, CODE).status_code == 401
+    assert sign_in(client, EMAIL, new_code)[1]["access_token"]
 
 
-def test_the_key_is_not_stored(sessions, key):
+def test_too_many_failures_lock_the_email_even_for_the_right_code(client, sessions):
     with sessions() as session:
-        row = session.execute(text("SELECT * FROM users")).one()
+        limit = session.get(SecuritySetting, 1).login_max_failures
+    registered = register(client)
+    login_url = start(client, registered, pkce()[1])
+    for _ in range(limit):
+        assert submit(client, login_url, EMAIL, "wrong-code-123").status_code == 401
 
-    assert key not in [str(value) for value in row]
+    response = submit(client, login_url, EMAIL, CODE)
+
+    assert response.status_code == 429
+    assert "location" not in response.headers
 
 
-def test_duplicate_email_is_refused(sessions, key):
-    with sessions() as session, pytest.raises(accounts.AccountError):
-        accounts.create_user(session, EMAIL, "Other")
+def test_expired_login_link_is_refused(client, sessions):
+    registered = register(client)
+    login_url = start(client, registered, pkce()[1])
+    with sessions() as session:
+        session.execute(text("UPDATE auth_requests SET expires_at = '2000-01-01 00:00:00'"))
+        session.commit()
+
+    assert client.get(login_url).status_code == 400
+    assert submit(client, login_url, EMAIL, CODE).status_code == 400
+
+
+def test_login_page_escapes_client_names_and_sets_security_headers(client):
+    response = client.post(
+        "/register",
+        json={
+            "client_name": "<script>alert(1)</script>",
+            "redirect_uris": [CALLBACK],
+            "token_endpoint_auth_method": "none",
+        },
+    )
+    page = client.get(start(client, response.json(), pkce()[1]))
+
+    assert "<script>" not in page.text
+    assert "&lt;script&gt;" in page.text
+    assert "claude.ai" in page.text
+    assert page.headers["X-Frame-Options"] == "DENY"
+    assert page.headers["Cache-Control"] == "no-store"
+
+
+def test_secrets_are_not_stored_in_the_clear(client, sessions):
+    _, tokens = sign_in(client, EMAIL, CODE)
+    with sessions() as session:
+        dump = json.dumps([list(row) for row in session.execute(text(
+            "SELECT token_hash FROM oauth_tokens UNION ALL SELECT code_hash FROM users"
+            " UNION ALL SELECT code_hash FROM auth_codes"
+        ))], default=str)
+
+    for secret in (tokens["access_token"], tokens["refresh_token"], CODE):
+        assert secret not in dump
 
 
 def test_cli_creates_lists_and_reports_errors(sessions, capsys):
-    assert users_cli(["create", EMAIL, "Client"]) == 0
-    key = capsys.readouterr().out.split()[-1]
+    assert users_cli(["create", "new@example.com", "New", "--code", "another-code-123"]) == 0
+    assert users_cli(["create", "other@example.com", "Other"]) == 0
+    generated = capsys.readouterr().out.split()[-1]
     assert users_cli(["list"]) == 0
-    assert key not in capsys.readouterr().out
+    listing = capsys.readouterr().out
+    assert "new@example.com" in listing
+    assert "another-code-123" not in listing
+    assert generated not in listing
     assert users_cli(["disable", "nobody@example.com"]) == 1
+    assert users_cli(["create", "short@example.com", "Short", "--code", "abc"]) == 1
 
 
 def test_migrations_match_models_and_have_one_head(sessions):
@@ -107,8 +300,18 @@ def test_migrations_match_models_and_have_one_head(sessions):
         assert compare_metadata(MigrationContext.configure(connection), Base.metadata) == []
 
 
-def test_missing_database_url_is_an_error(monkeypatch):
+def test_missing_settings_row_is_an_error(sessions):
+    with sessions() as session:
+        session.execute(text("DELETE FROM security_settings"))
+        session.commit()
+        with pytest.raises(MissingSettingError, match="security_settings"):
+            accounts.get_settings(session)
+
+
+@pytest.mark.parametrize("name", ["DATABASE_URL", "PUBLIC_URL"])
+def test_missing_deployment_settings_are_errors(monkeypatch, name):
     monkeypatch.setenv("MCP_ALLOWED_HOSTS", HOST)
-    monkeypatch.delenv("DATABASE_URL", raising=False)
-    with pytest.raises(MissingSettingError, match="DATABASE_URL"):
+    monkeypatch.setenv("PUBLIC_URL", f"http://{HOST}")
+    monkeypatch.delenv(name, raising=False)
+    with pytest.raises(MissingSettingError, match=name):
         create_app()

@@ -1,59 +1,50 @@
-"""Route and tool inventory: only PUBLIC_ROUTES may be reached without an API key."""
+"""Route and tool inventory: only PUBLIC_ROUTES may be reached without an access token."""
 
 import pytest
-from starlette.testclient import TestClient
+from conftest import CODE, EMAIL, HOST
+from oauth_flow import INIT, MCP_HEADERS, call_mcp, sign_in
 
-from core.auth import PUBLIC_PATHS
-from core.config import MissingSettingError
-from main import create_app
-from services import accounts
+from api.server import build_server
 
 PUBLIC_ROUTES = {
     "/health": "Liveness probe, returns a constant.",
+    "/login": "Sign-in page of the OAuth flow; needs a pending request id and a valid code.",
+    "/authorize": "OAuth: validates client, redirect URI and PKCE, then redirects to /login.",
+    "/token": "OAuth: needs a one-time code plus PKCE verifier, or a refresh token.",
+    "/register": "OAuth dynamic registration; a client gets no access without a user sign-in.",
+    "/revoke": "OAuth: only acts on a token the caller already holds.",
+    "/.well-known/oauth-authorization-server": "OAuth discovery metadata, constant.",
+    "/.well-known/oauth-protected-resource/mcp": "OAuth discovery metadata, constant.",
 }
 AUTHENTICATED_ROUTES = {"/mcp"}
 TOOLS = ["hello"]
 
-INITIALIZE = {
-    "jsonrpc": "2.0",
-    "id": 1,
-    "method": "initialize",
-    "params": {
-        "protocolVersion": "2025-06-18",
-        "capabilities": {},
-        "clientInfo": {"name": "test", "version": "0"},
-    },
-}
-HEADERS = {"Accept": "application/json, text/event-stream"}
-
-
-@pytest.fixture
-def app(sessions, monkeypatch):
-    monkeypatch.setenv("MCP_ALLOWED_HOSTS", "localhost:8020")
-    return create_app()
-
 
 def test_no_unlisted_routes(app):
     assert {route.path for route in app.routes} == set(PUBLIC_ROUTES) | AUTHENTICATED_ROUTES
-    assert PUBLIC_PATHS == set(PUBLIC_ROUTES)
 
 
-def test_no_unlisted_tools(app):
-    from api.server import mcp
-
-    assert [tool.name for tool in mcp._tool_manager.list_tools()] == TOOLS
+def test_no_unlisted_tools():
+    assert [tool.name for tool in build_server()._tool_manager.list_tools()] == TOOLS
 
 
-@pytest.mark.parametrize(("host", "status"), [("localhost:8020", 200), ("evil.example", 421)])
-def test_mcp_rejects_unknown_hosts(app, sessions, host, status):
-    with sessions() as session:
-        key = accounts.create_user(session, "client@example.com", "Client")
-    headers = {**HEADERS, "Authorization": f"Bearer {key}"}
-    with TestClient(app, base_url=f"http://{host}") as client:
-        assert client.post("/mcp", json=INITIALIZE, headers=headers).status_code == status
+def test_mcp_needs_a_token(client):
+    assert call_mcp(client).status_code == 401
+
+
+@pytest.mark.parametrize(("host", "status"), [(HOST, 200), ("evil.example", 421)])
+def test_mcp_rejects_unknown_hosts(client, user, host, status):
+    _, tokens = sign_in(client, EMAIL, CODE)
+    headers = {**MCP_HEADERS, "Authorization": f"Bearer {tokens['access_token']}", "Host": host}
+
+    assert client.post("/mcp", json=INIT, headers=headers).status_code == status
 
 
 def test_missing_allowed_hosts_is_an_error(sessions, monkeypatch):
+    from core.config import MissingSettingError
+    from main import create_app
+
+    monkeypatch.setenv("PUBLIC_URL", f"http://{HOST}")
     monkeypatch.delenv("MCP_ALLOWED_HOSTS", raising=False)
     with pytest.raises(MissingSettingError, match="MCP_ALLOWED_HOSTS"):
         create_app()

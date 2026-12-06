@@ -1,4 +1,4 @@
-"""Manage client accounts: `python -m cli.users <command>`."""
+"""Manage who can sign in: `python -m cli.users <command>`."""
 
 import argparse
 import sys
@@ -10,22 +10,25 @@ from services import accounts
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m cli.users")
     commands = parser.add_subparsers(dest="command", required=True)
-    create = commands.add_parser("create", help="add a user and print their API key")
+    create = commands.add_parser("create", help="add a user; prints the access code")
     create.add_argument("email")
     create.add_argument("name")
-    for name, text in (
-        ("rotate", "replace a user's API key"),
-        ("disable", "block a user"),
-        ("enable", "unblock a user"),
-    ):
+    create.add_argument("--code", help="use this access code instead of a generated one")
+    reset = commands.add_parser("reset-code", help="replace a user's access code")
+    reset.add_argument("email")
+    reset.add_argument("--code", help="use this access code instead of a generated one")
+    for name, text in (("disable", "block a user"), ("enable", "unblock a user")):
         commands.add_parser(name, help=text).add_argument("email")
     commands.add_parser("list", help="show all users")
     return parser
 
 
-def _show_key(key: str) -> None:
-    print("API key (shown only once, send it over a private channel):")
-    print(key)
+def _show_code(code: str, generated: bool) -> None:
+    if generated:
+        print("Access code (shown only once, send it over a private channel):")
+        print(code)
+    else:
+        print("Access code saved.")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -34,9 +37,11 @@ def main(argv: list[str] | None = None) -> int:
         try:
             match args.command:
                 case "create":
-                    _show_key(accounts.create_user(session, args.email, args.name))
-                case "rotate":
-                    _show_key(accounts.rotate_key(session, args.email))
+                    code = accounts.create_user(session, args.email, args.name, args.code)
+                    _show_code(code, args.code is None)
+                case "reset-code":
+                    code = accounts.reset_code(session, args.email, args.code)
+                    _show_code(code, args.code is None)
                 case "disable" | "enable":
                     accounts.set_active(session, args.email, args.command == "enable")
                     print(f"{args.email}: {args.command}d")

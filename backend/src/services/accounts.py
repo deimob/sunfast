@@ -1,27 +1,42 @@
-"""Client accounts and their API keys."""
+"""Accounts, access codes and sign-in checks."""
 
-import hashlib
 import secrets
+from functools import cache
 
-from sqlalchemy import select
+import bcrypt
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from core.models import User
+from core.clock import utcnow
+from core.config import MissingSettingError
+from core.models import LoginFailure, OAuthToken, SecuritySetting, User
 
-KEY_PREFIX = "sfk_"
+MIN_CODE_LENGTH = 10
+MAX_CODE_LENGTH = 72  # bcrypt ignores everything after 72 bytes
 
 
 class AccountError(ValueError):
     """An account operation cannot be done; the message is safe to show."""
 
 
-def _hash_key(key: str) -> str:
-    # A plain hash is enough: keys are 256 random bits, not human passwords.
-    return hashlib.sha256(key.encode()).hexdigest()
+class LoginLocked(Exception):
+    """Too many failed sign-ins for this email."""
 
 
-def _new_key() -> str:
-    return KEY_PREFIX + secrets.token_urlsafe(32)
+def get_settings(session: Session) -> SecuritySetting:
+    settings = session.get(SecuritySetting, 1)
+    if settings is None:
+        raise MissingSettingError("The security_settings row is missing; run the migrations")
+    return settings
+
+
+def _hash_code(code: str) -> str:
+    return bcrypt.hashpw(code.encode(), bcrypt.gensalt()).decode()
+
+
+@cache
+def _dummy_hash() -> str:
+    return _hash_code("not-a-real-code")
 
 
 def _normalise_email(email: str) -> str:
@@ -35,32 +50,43 @@ def _get(session: Session, email: str) -> User:
     return user
 
 
-def create_user(session: Session, email: str, name: str) -> str:
-    """Create a user and return the API key. The key cannot be read again."""
+def _checked_code(code: str | None) -> str:
+    code = secrets.token_urlsafe(12) if code is None else code.strip()
+    if not MIN_CODE_LENGTH <= len(code.encode()) <= MAX_CODE_LENGTH:
+        raise AccountError(f"The code must be {MIN_CODE_LENGTH} to {MAX_CODE_LENGTH} characters")
+    return code
+
+
+def create_user(session: Session, email: str, name: str, code: str | None = None) -> str:
+    """Create a user and return their access code (generated when not given)."""
     email = _normalise_email(email)
     name = name.strip()
     if "@" not in email or not name:
         raise AccountError("A valid email and a name are required")
     if session.scalar(select(User.id).where(User.email == email)) is not None:
         raise AccountError("A user with that email already exists")
-    key = _new_key()
-    session.add(User(email=email, name=name, api_key_hash=_hash_key(key)))
+    code = _checked_code(code)
+    session.add(User(email=email, name=name, code_hash=_hash_code(code)))
     session.commit()
-    return key
+    return code
 
 
-def rotate_key(session: Session, email: str) -> str:
-    """Replace the user's key; the old one stops working at once."""
+def reset_code(session: Session, email: str, code: str | None = None) -> str:
+    """Replace the user's code and end all their sessions."""
     user = _get(session, email)
-    key = _new_key()
-    user.api_key_hash = _hash_key(key)
+    code = _checked_code(code)
+    user.code_hash = _hash_code(code)
+    session.execute(delete(OAuthToken).where(OAuthToken.user_id == user.id))
     session.commit()
-    return key
+    return code
 
 
 def set_active(session: Session, email: str, active: bool) -> None:
-    """Allow or block a user without deleting the record."""
-    _get(session, email).is_active = active
+    """Allow or block a user. Blocking ends all their sessions."""
+    user = _get(session, email)
+    user.is_active = active
+    if not active:
+        session.execute(delete(OAuthToken).where(OAuthToken.user_id == user.id))
     session.commit()
 
 
@@ -68,8 +94,37 @@ def list_users(session: Session) -> list[User]:
     return list(session.scalars(select(User).order_by(User.email)))
 
 
-def find_active_user_id(session: Session, key: str) -> int | None:
-    """Return the id of the active user who owns this key, or None."""
-    return session.scalar(
-        select(User.id).where(User.api_key_hash == _hash_key(key), User.is_active)
+def verify_login(session: Session, email: str, code: str) -> User | None:
+    """Return the user when email and code match; None when they do not.
+
+    Raises LoginLocked after too many failures, even if this attempt is correct.
+    """
+    settings = get_settings(session)
+    email = _normalise_email(email)[:254]
+    now = utcnow()
+    record = session.get(LoginFailure, email)
+    if record is not None and (now - record.window_start).total_seconds() >= (
+        settings.login_lockout_seconds
+    ):
+        session.delete(record)
+        record = None
+    if record is not None and record.failures >= settings.login_max_failures:
+        raise LoginLocked
+
+    user = session.scalar(select(User).where(User.email == email))
+    # Always run one bcrypt check so timing does not reveal which emails exist.
+    matches = bcrypt.checkpw(
+        code.encode()[:MAX_CODE_LENGTH], (user.code_hash if user else _dummy_hash()).encode()
     )
+    if user is not None and user.is_active and matches:
+        if record is not None:
+            session.delete(record)
+        session.commit()
+        return user
+
+    if record is None:
+        session.add(LoginFailure(email=email, failures=1, window_start=now))
+    else:
+        record.failures += 1
+    session.commit()
+    return None
