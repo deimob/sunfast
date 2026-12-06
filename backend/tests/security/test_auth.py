@@ -216,6 +216,19 @@ def test_disabled_user_loses_access_at_once(client, sessions):
     assert sign_in(client, EMAIL, CODE)[1]["access_token"]
 
 
+def test_company_can_be_added_once_and_then_gets_users(sessions):
+    with sessions() as session:
+        accounts.add_company(session, "  Tomates   Internacionales ")
+        with pytest.raises(accounts.AccountError):
+            accounts.add_company(session, "Tomates Internacionales")
+        with pytest.raises(accounts.AccountError):
+            accounts.add_company(session, "   ")
+        code = accounts.create_user(
+            session, "new@tomates.example", "Nora", "client", "Tomates Internacionales"
+        )
+    assert code
+
+
 def test_new_code_kills_old_sessions_and_old_code(client, sessions):
     _, tokens = sign_in(client, EMAIL, CODE)
     with sessions() as session:

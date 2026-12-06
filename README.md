@@ -25,7 +25,8 @@ docker compose exec mcp python -m cli.users create ana@example.com "Ana" --role 
 ```
 
 A client belongs to one company and sees only its trips; a team member (`--role team`, no company) sees
-everything. The company must already exist. The command prints a generated code once; give it to the user over a private channel. Pass
+everything. The company must already exist; add it first with
+`python -m cli.users add-company "Company name"`. The command prints a generated code once; give it to the user over a private channel. Pass
 `--code <code>` to choose it yourself (10 to 72 characters). Other commands: `list`,
 `reset-code <email>`, `disable <email>` and `enable <email>`. Disabling a user or resetting their
 code ends their sessions at once.

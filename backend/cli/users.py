@@ -10,6 +10,7 @@ from services import accounts
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m cli.users")
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("add-company", help="add a client company").add_argument("name")
     create = commands.add_parser("create", help="add a user; prints the access code")
     create.add_argument("email")
     create.add_argument("name")
@@ -38,6 +39,9 @@ def main(argv: list[str] | None = None) -> int:
     with session_factory()() as session:
         try:
             match args.command:
+                case "add-company":
+                    accounts.add_company(session, args.name)
+                    print(f"Company added: {' '.join(args.name.split())}")
                 case "create":
                     code = accounts.create_user(
                         session, args.email, args.name, args.role, args.company, args.code

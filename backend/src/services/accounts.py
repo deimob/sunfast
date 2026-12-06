@@ -14,6 +14,7 @@ from core.models import Company, LoginFailure, OAuthToken, SecuritySetting, User
 ROLES = ("client", "team")
 MIN_CODE_LENGTH = 10
 MAX_CODE_LENGTH = 72  # bcrypt ignores everything after 72 bytes
+MAX_COMPANY_NAME_LENGTH = 200  # the width of companies.name
 
 
 class AccountError(ValueError):
@@ -56,6 +57,19 @@ def _checked_code(code: str | None) -> str:
     if not MIN_CODE_LENGTH <= len(code.encode()) <= MAX_CODE_LENGTH:
         raise AccountError(f"The code must be {MIN_CODE_LENGTH} to {MAX_CODE_LENGTH} characters")
     return code
+
+
+def add_company(session: Session, name: str) -> None:
+    """Add a client company so users can be created for it."""
+    name = " ".join(name.split())
+    if not name:
+        raise AccountError("A company name is required")
+    if len(name) > MAX_COMPANY_NAME_LENGTH:
+        raise AccountError(f"The name must be at most {MAX_COMPANY_NAME_LENGTH} characters")
+    if session.scalar(select(Company.id).where(Company.name == name)) is not None:
+        raise AccountError(f"A company named {name!r} already exists")
+    session.add(Company(name=name))
+    session.commit()
 
 
 def create_user(
