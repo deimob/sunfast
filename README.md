@@ -34,6 +34,8 @@ table, set by the migration that created it. The server stops with an error if t
 
 ## Connect from Claude
 
+People who only use the server should read the [user guide](docs/USER_GUIDE.md).
+
 In Claude: Customize > Connectors > Add > Add custom connector, enter `<PUBLIC_URL>/mcp` and
 choose OAuth when asked. Claude opens the sign-in page; the user enters their email and code and
 Claude gets its token on its own. `PUBLIC_URL` in `.env` must be the same address (the ngrok URL).
