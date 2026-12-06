@@ -142,6 +142,8 @@ def test_a_client_quote_has_only_a_price(client, freeze):
         "available": True,
         "price": 75000.0,
         "valid_until": "2026-12-16",
+        "currency": "MXN",
+        "prices_include_tax": False,
     }
 
 

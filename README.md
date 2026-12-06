@@ -46,7 +46,7 @@ Tables (all in `backend/src/core/models.py` and `logistics_models.py`):
 - `providers`, `places`: names used by the tables above
 - `trip_statuses`, `equipment_types`: fixed lists set by migrations, not editable at runtime
 - `business_settings`: the margin as a share of the price, in hundredths of a percent (1200 = 12%),
-  and how many of the lowest costs set a price (3)
+  how many of the lowest costs set a price (3), and the currency and tax basis of shown prices
 
 Money is stored as whole centavos. Client-facing code must read `trips` and non-internal documents
 only, and never join `trip_costs`, `provider_costs` or `providers`.
@@ -85,6 +85,9 @@ once, with its most recent cost, and the equipment type must match. With fewer t
 costs there is no automatic price: `get_quote` says so and `request_transport` refuses. The margin
 (`margin_bps`) and the number of costs (`quote_sample_size`) are in `business_settings`, and the
 database refuses a margin of 100% or more. A price is valid until the first of its costs expires.
+A provider whose most recent cost has expired does not count, even if an older cost of theirs would
+still be current. Every price comes with its `currency` and `prices_include_tax`, both settings in
+`business_settings` (the demo uses MXN, before VAT).
 
 ## Connect from Claude
 

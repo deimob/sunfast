@@ -1,6 +1,8 @@
 {
   "hoy": "2026-12-05",
   "margen": 0.12,
+  "moneda": "MXN",
+  "precios_incluyen_iva": false,
   "costos_para_cotizar": 3,
   "usuarios": [
     { "email": "ana@uno.example",    "codigo": "UNO-DEMO-2026",    "nombre": "Ana Ríos",    "empresa": "Agrícola Demo Uno", "rol": "cliente" },

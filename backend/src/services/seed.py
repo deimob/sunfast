@@ -133,6 +133,8 @@ def load(session: Session, data: dict) -> dict[str, int]:
                 id=1,
                 margin_bps=round(data["margen"] * 10_000),
                 quote_sample_size=data["costos_para_cotizar"],
+                currency=data["moneda"],
+                prices_include_tax=data["precios_incluyen_iva"],
             )
         )
     added["trips"] = sum(_trip(session, row) for row in data["viajes"])

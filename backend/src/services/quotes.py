@@ -25,6 +25,7 @@ from core.logistics_models import (
 )
 from services.access import Viewer
 from services.lookups import resolve_code, resolve_place
+from services.price_terms import price_terms
 from services.trips import pesos
 
 BPS = 10_000
@@ -108,6 +109,7 @@ def get_quote(
         "equipment": session.scalar(
             select(EquipmentType.label).where(EquipmentType.code == equipment_code)
         ),
+        **price_terms(session),
     }
     quotes = current_quotes(session, origin_place.id, destination_place.id, equipment_code, today)
     if len(quotes) < rules.quote_sample_size:

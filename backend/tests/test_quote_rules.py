@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
-from core.logistics_models import BusinessSetting, EquipmentType, Place
+from core.logistics_models import BusinessSetting, EquipmentType, Place, Provider, ProviderCost
 from services import quotes
 from services.access import AccessError, Viewer
 
@@ -26,6 +26,45 @@ def test_a_provider_counts_once_with_its_latest_cost(sessions):
     # Alfa quoted 60,000 and then 64,000. If both counted, the average would be lower.
     with sessions() as session:
         assert price(session) == 75000.0
+
+
+def test_a_provider_whose_latest_cost_expired_does_not_count(sessions):
+    # Beta's older cost is still current, but its newest one (expired 1 December) replaces it.
+    with sessions() as session:
+        beta = session.scalar(select(Provider).where(Provider.name == "Fletes Beta"))
+        route = (
+            session.scalar(select(Place.id).where(Place.name.like("Guadalajara%"))),
+            session.scalar(select(Place.id).where(Place.name.like("Ensenada%"))),
+            session.scalar(select(EquipmentType.code).where(EquipmentType.label == "Seco")),
+        )
+        for quoted_on, cents, days in (
+            (date(2026, 10, 1), 5_000_000, 90),
+            (date(2026, 11, 29), 7_000_000, 2),
+        ):
+            session.add(
+                ProviderCost(
+                    provider_id=beta.id,
+                    origin_id=route[0],
+                    destination_id=route[1],
+                    equipment=route[2],
+                    quoted_on=quoted_on,
+                    cost_cents=cents,
+                    valid_days=days,
+                )
+            )
+        session.commit()
+
+        quote = quotes.get_quote(session, TEAM, *GDL_ENSENADA_DRY, TODAY)
+
+        assert "Fletes Beta" not in {line["provider"] for line in quote["costs_used"]}
+        assert quote["price"] == 84091.0  # avg(64,000; 68,000; 90,000) / 0.88
+
+
+def test_a_quote_says_its_currency_and_tax_basis(sessions):
+    with sessions() as session:
+        quote = quotes.get_quote(session, Viewer(1, "client", 1), *GDL_ENSENADA_DRY, TODAY)
+
+        assert (quote["currency"], quote["prices_include_tax"]) == ("MXN", False)
 
 
 def test_equipment_must_match(sessions):

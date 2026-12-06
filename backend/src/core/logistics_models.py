@@ -54,11 +54,14 @@ class BusinessSetting(Base):
     __table_args__ = (
         CheckConstraint("margin_bps >= 0 AND margin_bps < 10000", name="ck_business_margin"),
         CheckConstraint("quote_sample_size >= 1", name="ck_business_sample"),
+        CheckConstraint("length(currency) = 3", name="ck_business_currency"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     margin_bps: Mapped[int]  # share of the price that is margin, in hundredths of a percent
     quote_sample_size: Mapped[int]  # how many of the lowest current costs set a price
+    currency: Mapped[str] = mapped_column(String(3))  # ISO 4217 code of every price shown
+    prices_include_tax: Mapped[bool]  # whether shown prices already contain VAT
 
 
 class Trip(Base):

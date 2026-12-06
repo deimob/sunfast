@@ -21,6 +21,7 @@ from core.logistics_models import (
 from core.models import Company
 from services.access import AccessError, Viewer, plain
 from services.lookups import resolve_code, resolve_company
+from services.price_terms import price_terms
 
 Origin, Destination = aliased(Place), aliased(Place)
 
@@ -93,7 +94,7 @@ def list_trips(
     if status is not None:
         query = query.where(Trip.status == resolve_code(session, TripStatus, status))
     rows = session.execute(query.order_by(Trip.load_date.desc(), Trip.folio.desc())).all()
-    return {"trips": [_summary(row, viewer) for row in rows]}
+    return {**price_terms(session), "trips": [_summary(row, viewer) for row in rows]}
 
 
 def get_trip(session: Session, viewer: Viewer, folio: str) -> dict[str, Any]:
@@ -102,8 +103,8 @@ def get_trip(session: Session, viewer: Viewer, folio: str) -> dict[str, Any]:
         # Same answer whether the trip does not exist or belongs to another company.
         raise AccessError(f"No trip with folio {folio!r}.")
     trip = row.Trip
-    documents = select(TripDocument).where(TripDocument.trip_id == trip.id).order_by(
-        TripDocument.name
+    documents = (
+        select(TripDocument).where(TripDocument.trip_id == trip.id).order_by(TripDocument.name)
     )
     if not viewer.is_team:
         documents = documents.where(TripDocument.internal.is_(False))
@@ -113,6 +114,7 @@ def get_trip(session: Session, viewer: Viewer, folio: str) -> dict[str, Any]:
         "driver": trip.driver,
         "gps_url": trip.gps_url,
         "invoice": trip.invoice,
+        **price_terms(session),
         "documents": [_document(doc, viewer) for doc in session.scalars(documents)],
     }
     if viewer.is_team:
