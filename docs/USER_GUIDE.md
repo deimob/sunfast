@@ -31,11 +31,17 @@ You do not copy or paste any token. Claude gets its own.
 ## Use it
 
 Open a chat, click **+**, then **Connectors**, and make sure the connector is on. Then ask in plain
-words. To check that the connection works, type:
+words. Some examples:
 
-> Use the hello tool to greet me.
+- "Show me my trips." or "Which of my trips are in transit?"
+- "What is the status of trip 20418?" or "Send me the documents for trip 20402."
+- "How much would it cost to move a dry load from one city to another?" (name the cities and the
+  type of equipment, for example dry or refrigerated)
 
-Claude should call the tool and show the greeting. More tools will appear here as they are added.
+Claude shows the answer from the server. Prices come only from the server: if it says there is no
+current price for a route, ask your contact to quote it. You see your own company's trips only.
+
+To check that the connection works, type: "Use the hello tool to greet me."
 
 ## Staying signed in
 

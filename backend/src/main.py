@@ -25,6 +25,7 @@ def create_app() -> Starlette:
             validate_token_resource=False,
         ),
         provider=SqliteOAuthProvider(sessions, public_url),
+        sessions=sessions,
     )
     register_login_routes(server, sessions)
     security = TransportSecuritySettings(

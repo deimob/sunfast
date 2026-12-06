@@ -17,15 +17,18 @@ PUBLIC_ROUTES = {
     "/.well-known/oauth-protected-resource/mcp": "OAuth discovery metadata, constant.",
 }
 AUTHENTICATED_ROUTES = {"/mcp"}
-TOOLS = ["hello"]
+TOOLS = ["get_quote", "get_trip", "hello", "list_trips"]
 
 
 def test_no_unlisted_routes(app):
     assert {route.path for route in app.routes} == set(PUBLIC_ROUTES) | AUTHENTICATED_ROUTES
 
 
-def test_no_unlisted_tools():
-    assert [tool.name for tool in build_server()._tool_manager.list_tools()] == TOOLS
+def test_no_unlisted_tools_and_none_can_change_anything(sessions):
+    tools = build_server(sessions=sessions)._tool_manager.list_tools()
+
+    assert sorted(tool.name for tool in tools) == TOOLS
+    assert all(tool.annotations.read_only_hint for tool in tools)
 
 
 def test_mcp_needs_a_token(client):

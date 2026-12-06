@@ -91,3 +91,19 @@ def call_mcp(client, access_token=None):
     if access_token:
         headers["Authorization"] = f"Bearer {access_token}"
     return client.post("/mcp", json=INIT, headers=headers)
+
+
+def call_tool(client, access_token, name, **arguments):
+    """Call an MCP tool over HTTP; returns the JSON-RPC result."""
+    response = client.post(
+        "/mcp",
+        json={
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": name, "arguments": arguments},
+        },
+        headers={**MCP_HEADERS, "Authorization": f"Bearer {access_token}"},
+    )
+    assert response.status_code == 200, response.text
+    return response.json()["result"]

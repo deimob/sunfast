@@ -1,3 +1,4 @@
+import json
 import sys
 from pathlib import Path
 
@@ -9,9 +10,10 @@ from starlette.testclient import TestClient
 from core.database import session_factory
 from core.models import Company
 from main import create_app
-from services import accounts
+from services import accounts, seed
 
 ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
+DEMO = Path(__file__).resolve().parents[1] / "seed" / "demo.json"
 HOST = "localhost:8020"
 EMAIL = "ana@example.com"
 CODE = "test-access-code-1"
@@ -49,3 +51,10 @@ def user(sessions):
         session.add(Company(name="Test Co"))
         session.commit()
         accounts.create_user(session, EMAIL, "Ana", "client", "Test Co", CODE)
+
+
+@pytest.fixture
+def demo(sessions):
+    """The demo companies, users, trips and quotes."""
+    with sessions() as session:
+        seed.load(session, json.loads(DEMO.read_text(encoding="utf-8")))

@@ -56,6 +56,24 @@ access codes, so use it only on a demo server:
 docker compose run --rm --no-deps -v "${PWD}\backend\seed:/seed:ro" migrate python -m cli.seed /seed/demo.json
 ```
 
+## Tools
+
+All tools are read-only and run as the signed-in user (the access token says who that is):
+
+- `list_trips`: trips with status, route, dates and price; optional status filter
+- `get_trip`: one trip by folio, with unit, driver, tracking link and documents
+- `get_quote`: the current price for a route and equipment type
+- `hello`: connection check
+
+A client sees only its own company's trips and only non-internal documents. A trip of another company
+answers exactly like one that does not exist. The team sees every company, plus the provider, the
+provider cost, the gross margin, internal documents and how each quote was built.
+
+A quote is the cheapest current provider cost plus the margin from `business_settings`
+(price = cost x (1 + margin), rounded to the centavo). Each provider counts once, with its latest
+quote, and a quote is current until `quoted_on + valid_days` inclusive. With no current quote the
+tool says so and never estimates.
+
 ## Connect from Claude
 
 People who only use the server should read the [user guide](docs/USER_GUIDE.md).
@@ -107,6 +125,7 @@ python -m venv .venv
 - `backend/src/core/oauth_provider.py`: the SDK's OAuth provider interface, backed by the database
 - `backend/src/services/oauth_store.py`: clients, pending sign-ins, codes and tokens
 - `backend/src/api/login.py`: the sign-in page
+- `backend/src/api/trip_tools.py`: the tools; `backend/src/services/trips.py`, `quotes.py`, `access.py`: what each user may see
 - `backend/src/core/models.py`, `logistics_models.py`: database tables
 - `backend/src/services/seed.py`, `backend/cli/seed.py`: demo data loader (`backend/seed/demo.json`)
 - `backend/src/services/accounts.py`: users, access codes and the sign-in check

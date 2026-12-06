@@ -1,7 +1,7 @@
 import json
-from pathlib import Path
 
 import pytest
+from conftest import DEMO
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 
@@ -16,8 +16,6 @@ from core.logistics_models import (
 )
 from core.models import Company, User
 from services import seed
-
-DEMO = Path(__file__).resolve().parents[1] / "seed" / "demo.json"
 
 
 @pytest.fixture
