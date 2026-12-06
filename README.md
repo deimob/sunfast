@@ -110,6 +110,14 @@ The MCP URL is the forwarding URL ngrok prints, followed by `/mcp`. Use the same
 If ngrok fails with `ERR_NGROK_334`, another tunnel on the same account already holds your domain.
 Stop that one first. Do not use `--pooling-enabled`: it would split traffic between the two projects.
 
+## Gmail push notifications
+
+Google Pub/Sub pushes Gmail changes to `POST <PUBLIC_URL>/api/webhooks/gmail?token=<GMAIL_WEBHOOK_TOKEN>`.
+Set the push endpoint of the subscription to that URL and put the same random value in `.env`. A
+request with a missing or wrong token gets 401. A valid notification gets 204, which stops Pub/Sub
+retrying; the server does not read mail yet. `users.watch` expires after at most 7 days, so call it
+again daily.
+
 ## Develop
 
 ```powershell

@@ -18,6 +18,7 @@ DEMO = Path(__file__).resolve().parents[1] / "seed" / "demo.json"
 HOST = "localhost:8020"
 EMAIL = "ana@example.com"
 CODE = "test-access-code-1"
+WEBHOOK_TOKEN = "test-webhook-token"
 
 sys.path.insert(0, str(Path(__file__).parent))
 
@@ -36,6 +37,7 @@ def sessions(monkeypatch, tmp_path):
 def app(sessions, monkeypatch):
     monkeypatch.setenv("MCP_ALLOWED_HOSTS", HOST)
     monkeypatch.setenv("PUBLIC_URL", f"http://{HOST}")
+    monkeypatch.setenv("GMAIL_WEBHOOK_TOKEN", WEBHOOK_TOKEN)
     return create_app()
 
 

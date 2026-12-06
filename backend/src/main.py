@@ -4,6 +4,7 @@ from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, Re
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 
+from api.gmail_webhook import register_gmail_webhook
 from api.login import register_login_routes
 from api.server import build_server
 from core.config import require, require_list
@@ -28,6 +29,7 @@ def create_app() -> Starlette:
         sessions=sessions,
     )
     register_login_routes(server, sessions)
+    register_gmail_webhook(server, require("GMAIL_WEBHOOK_TOKEN"))
     security = TransportSecuritySettings(
         enable_dns_rebinding_protection=True,
         allowed_hosts=require_list("MCP_ALLOWED_HOSTS"),

@@ -23,6 +23,7 @@ services:
       DATABASE_URL: sqlite:////app/data/sunfast.db
       MCP_ALLOWED_HOSTS: ${MCP_ALLOWED_HOSTS?Set MCP_ALLOWED_HOSTS in .env}
       PUBLIC_URL: ${PUBLIC_URL?Set PUBLIC_URL in .env}
+      GMAIL_WEBHOOK_TOKEN: ${GMAIL_WEBHOOK_TOKEN?Set GMAIL_WEBHOOK_TOKEN in .env}
     volumes:
       - data:/app/data
 
