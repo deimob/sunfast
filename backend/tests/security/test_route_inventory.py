@@ -13,6 +13,7 @@ PUBLIC_ROUTES = {
     "/token": "OAuth: needs a one-time code plus PKCE verifier, or a refresh token.",
     "/register": "OAuth dynamic registration; a client gets no access without a user sign-in.",
     "/revoke": "OAuth: only acts on a token the caller already holds.",
+    "/api/webhooks/gmail": "Pub/Sub push; refused without the shared GMAIL_WEBHOOK_TOKEN.",
     "/.well-known/oauth-authorization-server": "OAuth discovery metadata, constant.",
     "/.well-known/oauth-protected-resource/mcp": "OAuth discovery metadata, constant.",
 }
@@ -51,6 +52,7 @@ def test_missing_allowed_hosts_is_an_error(sessions, monkeypatch):
     from main import create_app
 
     monkeypatch.setenv("PUBLIC_URL", f"http://{HOST}")
+    monkeypatch.setenv("GMAIL_WEBHOOK_TOKEN", "test-webhook-token")
     monkeypatch.delenv("MCP_ALLOWED_HOSTS", raising=False)
     with pytest.raises(MissingSettingError, match="MCP_ALLOWED_HOSTS"):
         create_app()
